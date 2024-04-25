@@ -11,3 +11,13 @@ HPA 是屬於水平擴展，與 VPA 垂直擴展不同。VPA 是針對於記憶�
 - 提高資源利用率: HPA 可以確保應用程式始終有足夠的資源來滿足其需求，從而提高資源利用率
 - 降低成本: HPA 可以自動縮減不必要的 Pod，降低基礎設施成本
 - 提高應用程序可用性: HPA 可以自動擴展應用程式以滿足增加的流量，提高應用程式可用性
+
+## 演練
+
+```bash
+$ kubectl -n itachi get hpa
+NAME                   REFERENCE                         TARGETS           MINPODS   MAXPODS   REPLICAS   AGE
+hpa-demo-quarkus-hpa   Deployment/hpa-demo-quarkus-hpa   0%/80%, 71%/80%   1         10        5          15h
+```
+
+TARGETS 欄位，左側為 CPU、右側為 Memory，CPU 負載當前是 0%，Memory 是 71%。這些值是 REPLICAS 欄位 POD 的平均值。
