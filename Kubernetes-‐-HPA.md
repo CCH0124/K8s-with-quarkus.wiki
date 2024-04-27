@@ -1,4 +1,4 @@
-## Install Metrics-server
+## Install [Metrics-server](https://github.com/kubernetes-sigs/metrics-server)
 
 ```bash
 $ helm --kubeconfig ~/.kube/infrlab upgrade --install metrics-server --version 3.12.1 metrics-server/metrics-server --create-namespace -n monitor
