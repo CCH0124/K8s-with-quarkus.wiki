@@ -11,9 +11,6 @@ HPA 是屬於水平擴展，與 VPA 垂直擴展不同。VPA 是針對於記憶�
 
 資源決定了 HPA 控制器的行為，會定期調整其目標（Deployment）的所需規模，以符合觀察到的指標，例如：平均 CPU 使用率、平均記憶體使用率或任何其他*指定的自訂指標*。
 
-
-
-
 優點：
 - 提高資源利用率: HPA 可以確保應用程式始終有足夠的資源來滿足其需求，從而提高資源利用率
 - 降低成本: HPA 可以自動縮減不必要的 Pod，降低基礎設施成本
@@ -22,9 +19,20 @@ HPA 是屬於水平擴展，與 VPA 垂直擴展不同。VPA 是針對於記憶�
 ## 演練
 
 ```bash
-$ kubectl -n itachi get hpa
-NAME                   REFERENCE                         TARGETS           MINPODS   MAXPODS   REPLICAS   AGE
-hpa-demo-quarkus-hpa   Deployment/hpa-demo-quarkus-hpa   0%/80%, 71%/80%   1         10        5          15h
-```
+$ kubectl --kubeconfig  ~/.kube/infrlab get all -n itachi
+NAME                               READY   STATUS    RESTARTS   AGE
+pod/quarkus-hpa-6bcc89bf6c-pmm7v   1/1     Running   0          119m
 
-TARGETS 欄位，左側為 CPU、右側為 Memory，CPU 負載當前是 0%，Memory 是 71%。這些值是 REPLICAS 欄位 POD 的平均值。
+NAME                  TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)   AGE
+service/quarkus-hpa   ClusterIP   10.106.88.26   <none>        80/TCP    119m
+
+NAME                          READY   UP-TO-DATE   AVAILABLE   AGE
+deployment.apps/quarkus-hpa   1/1     1            1           119m
+
+NAME                                     DESIRED   CURRENT   READY   AGE
+replicaset.apps/quarkus-hpa-6bcc89bf6c   1         1         1       119m
+
+NAME                                              REFERENCE                TARGETS            MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 39%/80%   1         10        1          118m```
+
+在 `horizontalpodautoscaler.autoscaling` 中 TARGETS 欄位，左側為 CPU、右側為 Memory，CPU 負載當前是 10%，Memory 是 39%。這些值是 REPLICAS 欄位 POD 的平均值。
