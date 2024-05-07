@@ -45,6 +45,7 @@ NAME                                     DESIRED   CURRENT   READY   AGE
 replicaset.apps/quarkus-hpa-6bcc89bf6c   1         1         1       119m
 
 NAME                                              REFERENCE                TARGETS            MINPODS   MAXPODS   REPLICAS   AGE
-horizontalpodautoscaler.autoscaling/quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 39%/80%   1         10        1          118m```
+horizontalpodautoscaler.autoscaling/quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 39%/80%   1         10        1          118m
+```
 
 在 `horizontalpodautoscaler.autoscaling` 中 TARGETS 欄位，左側為 CPU、右側為 Memory，CPU 負載當前是 10%，Memory 是 39%。這些值是 REPLICAS 欄位 POD 的平均值。
