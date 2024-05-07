@@ -77,5 +77,70 @@ NAME                           CPU(cores)   MEMORY(bytes)
 quarkus-hpa-6bcc89bf6c-ldxfp   1m           18Mi
 ```
 
-因此 `TARGET` 左側 CPU 欄位是 $1\div 10 = 10\%$，Memory 是 $18\div 128 = 14\%$
+因此 `TARGET` 左側 CPU 欄位是 $1\div 10 = 10\%$，Memory 是 $18\div 128 = 14\%$。
 
+接著要驗證 HPA 的功能，查看已經定義好的 `HorizontalPodAutoscaler` 資源
+
+```yaml
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  annotations:
+    app.quarkus.io/quarkus-version: 3.9.4
+    app.quarkus.io/commit-id: 260a13c09b391a4a1edb357fb2d305523cfbf9d5
+    app.quarkus.io/vcs-uri: https://github.com/CCH0124/O11y-with-quarkus.git
+    app.quarkus.io/build-timestamp: 2024-04-27 - 10:36:18 +0000
+  labels:
+    app.kubernetes.io/name: quarkus-hpa
+    app.kubernetes.io/version: 1.0.0-SNAPSHOT
+    app.kubernetes.io/managed-by: quarkus
+  name: quarkus-hpa
+  namespace: itachi
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: quarkus-hpa
+  minReplicas: 1
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 80
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 200
+      policies:
+      - type: Pods
+        value: 2
+        periodSeconds: 60
+      - type: Percent
+        value: 10
+        periodSeconds: 60
+    scaleUp:
+      stabilizationWindowSeconds: 200
+      policies:
+      - type: Pods
+        value: 2
+        periodSeconds: 30
+      - type: Percent
+        value: 40
+        periodSeconds: 60    
+```
+
+`HorizontalPodAutoscaler.spec.metrics`  欄位是用於觸發副本數量的規範，而副本數透過將目標值(HorizontalPodAutoscaler.spec.metrics.type.resource.target)與當前值之間的比率乘以當前 Pod 數量來計算，官方的演算定義如下
+
+```
+desiredReplicas = ceil[currentReplicas * ( currentMetricValue / desiredMetricValue )]
+```
+
+而 `HorizontalPodAutoscaler.spec.metrics.type` 能夠定義不同的指標類型像是 `ContainerResource`、`External`"Object", "Pods" or "Resource"，來滿足不同需求可能是流量等。如果沒有設置，則預設指標將設定為 80% 的平均 CPU 使用率。
