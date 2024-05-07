@@ -143,4 +143,61 @@ spec:
 desiredReplicas = ceil[currentReplicas * ( currentMetricValue / desiredMetricValue )]
 ```
 
-而 `HorizontalPodAutoscaler.spec.metrics.type` 能夠定義不同的指標類型像是 `ContainerResource`、`External`"Object", "Pods" or "Resource"，來滿足不同需求可能是流量等。如果沒有設置，則預設指標將設定為 80% 的平均 CPU 使用率。
+而 `HorizontalPodAutoscaler.spec.metrics.type` 能夠定義不同的[指標類型](https://kubernetes.io/zh-cn/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/#autoscaling-on-multiple-metrics-and-custom-metrics)像是 `ContainerResource`、`External`、`Object`、`Pods` 或 `Resource`，來滿足不同需求可能是流量等。如果沒有設置，則預設指標將設定為 80% 的平均 CPU 使用率。本範例是使用 `Resource`。
+
+`HorizontalPodAutoscaler.spec.metrics.type.resource` 是指 Kubernetes 已知的資源指標像是請求和限制中指定的資源指標，並描述當前規模目標(`HorizontalPodAutoscaler.spec.metrics.type.resource.target`) 例如 CPU 或記憶體然後針對每個 Pod。 `ResourceMetricSource` 指示如何根據請求和限制中指定的 Kubernetes 已知資源指標進行擴展，描述目前擴展目標中的每個 Pod。
+
+本實驗 `Resource` 配置如下。其基於此指標設定，HPA 控制器會維持擴縮目標中的 Pods 的平均資源利用率在 80%。使用率是 Pod 目前的資源用量與其請求值之間的比值。
+```
+...
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 80
+```
+
+對於上面定義的 CPU/Memory 使用率，只要 `metrics.k8s.io` API 存在，這些資源度量指標就是可用，且他們不會在不同的 Kubernetes 叢集中改變名稱。可以如下查詢
+
+透過 metric API 進行查詢
+
+```bash
+$ kubectl --kubeconfig ~/.kube/infrlab -n itachi get --raw "/apis/metrics.k8s.io/v1beta1/namespaces/itachi/pods" | jq
+{
+  "kind": "PodMetricsList",
+  "apiVersion": "metrics.k8s.io/v1beta1",
+  "metadata": {},
+  "items": [
+    {
+      "metadata": {
+        "name": "quarkus-hpa-6bcc89bf6c-nkj6x",
+        "namespace": "itachi",
+        "creationTimestamp": "2024-05-07T11:20:10Z",
+        "labels": {
+          "app.kubernetes.io/managed-by": "quarkus",
+          "app.kubernetes.io/name": "quarkus-hpa",
+          "app.kubernetes.io/version": "1.0.0-SNAPSHOT",
+          "pod-template-hash": "6bcc89bf6c"
+        }
+      },
+      "timestamp": "2024-05-07T11:19:51Z",
+      "window": "16.299s",
+      "containers": [
+        {
+          "name": "quarkus-hpa",
+          "usage": {
+            "cpu": "173751n",
+            "memory": "54744Ki"
+          }
+        }
+      ]
+    }
+  ]
+}
+$ kubectl --kubeconfig ~/.kube/infrlab -n itachi top pods
+NAME                           CPU(cores)   MEMORY(bytes)
+quarkus-hpa-6bcc89bf6c-nkj6x   1m           53Mi
+```
+
+如果將 `target.type` 從 `Utilization` 變成 `AverageValue`，同時設定 `target.averageValue` 而非 `target.averageUtilization` 的值，就可以將百分比的單位轉換成絕對值。
