@@ -205,3 +205,8 @@ quarkus-hpa-6bcc89bf6c-nkj6x   1m           53Mi
 ```
 
 如果將 `target.type` 從 `Utilization` 變成 `AverageValue`，同時設定 `target.averageValue` 而非 `target.averageUtilization` 的值，就可以將百分比的單位轉換成絕對值。
+
+
+## 參考資源
+
+[kubernetes | docs | horizontal-pod-autoscaler-v2 ](https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/horizontal-pod-autoscaler-v2/)
