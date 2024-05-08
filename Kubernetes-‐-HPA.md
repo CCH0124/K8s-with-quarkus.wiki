@@ -147,7 +147,9 @@ desiredReplicas = ceil[currentReplicas * ( currentMetricValue / desiredMetricVal
 
 `Resource` 指標是指 Kubernetes Pod 的 CPU 和記憶體利用率與 Pod 規範的限制和請求中提供的值相比。Kubernetes 透過 Metric Server 獲取這些指標。在將這些值與目標值進行比較之前，會先將這些值平均。也就是說，如果應用程式正在運行三個副本，則將計算利用率值的平均值，並將其與部署規範中定義的 CPU 和記憶體請求進行比較。
 
-`HorizontalPodAutoscaler.spec.metrics.type.resource` 是指 Kubernetes 已知的資源指標像是請求和限制中指定的資源指標，並描述當前規模目標(`HorizontalPodAutoscaler.spec.metrics.type.resource.target`) 例如 CPU 或記憶體然後針對每個 Pod。 `ResourceMetricSource` 指示如何根據請求和限制中指定的 Kubernetes 已知資源指標進行擴展，描述目前擴展目標中的每個 Pod。
+`HorizontalPodAutoscaler.spec.metrics.type.resource` 是指 Kubernetes 已知的資源指標像是請求和限制中指定的資源指標，並描述當前規模目標(`HorizontalPodAutoscaler.spec.metrics.type.resource.target`) 例如 CPU 或記憶體然後針對每個 Pod。 
+
+`ResourceMetricSource` 指示如何根據請求和限制中指定的 Kubernetes 已知資源指標進行擴縮容，同時描述目前擴展目標中的每個 Pod。在與目標值比較之前，這些指標值將會被平均。
 
 本實驗 `Resource` 配置如下。其基於此指標設定，HPA 控制器會維持擴縮目標中的 Pods 的平均資源利用率在 80%。使用率是 Pod 目前的資源用量與其請求值之間的比值。
 ```
