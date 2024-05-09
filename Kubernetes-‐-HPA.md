@@ -206,6 +206,25 @@ quarkus-hpa-6bcc89bf6c-nkj6x   1m           53Mi
 
 如果將 `target.type` 從 `Utilization` 變成 `AverageValue`，同時設定 `target.averageValue` 而非 `target.averageUtilization` 的值，就可以將百分比的單位轉換成絕對值。
 
+## 縮放行為
+
+在實驗所提供的 HPA 範例檔案，有定義了 `behavior` 字段。其讓縮放行為可被調整或用來穩定縮放過程。這將單一擴展行為策略或多個擴展行為策略附加到 HPA，並且會自動選擇導致給定實例的最大更改量的策略。
+
+```yaml
+...
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 200
+      policies:
+      - type: Pods
+        value: 2
+        periodSeconds: 60
+      - type: Percent
+        value: 10
+        periodSeconds: 60
+```
+
+上述的範例提供兩個策略。
 
 ## 參考資源
 
