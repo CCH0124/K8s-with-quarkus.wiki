@@ -20,11 +20,6 @@ HPA 實現是一個迴圈，由 `kube-controller-manager` 的 `--horizo​​nta
 
 每段時間內，控制管理器(control management) 會依據 HPA 定義中指定的指標獲取資源使用率。控制管理器找 `scaleTargetRef` 定義的資源目標，並關聯其 Pod，並從 Metric API 針對每個 Pod 的資源指標或自訂指標取得指標 API。
 
-優點：
-- 提高資源利用率: HPA 可以確保應用程式始終有足夠的資源來滿足其需求，從而提高資源利用率
-- 降低成本: HPA 可以自動縮減不必要的 Pod，降低基礎設施成本
-- 提高應用程序可用性: HPA 可以自動擴展應用程式以滿足增加的流量，提高應用程式可用性
-
 ## 演練
 
 執行以下，部署實驗資源。
@@ -214,7 +209,7 @@ quarkus-hpa-6bcc89bf6c-nkj6x   1m           53Mi
 ...
   behavior:
     scaleDown:
-      stabilizationWindowSeconds: 200
+      stabilizationWindowSeconds: 300
       policies:
       - type: Pods
         value: 2
@@ -228,9 +223,50 @@ quarkus-hpa-6bcc89bf6c-nkj6x   1m           53Mi
 
 在接下來的 60 秒移動窗口中，將從剩餘 90 個 Pod 中刪除 $90*0.1 = 9$ 個 Pod，剩下 81 個 Pod。接著 60 秒移動窗口，$81 - ceil(81*0.1) = 72$。當副本達到 20 個時，第一個策略將接管，因為第二個策略的影響會比 2 個 Pod 的影響要小。因此，從 20 個 Pod 開始，自動縮放器將在每次迭代中不斷刪除 2 個 Pod。
 
-`stabilizationWindowSeconds` 用於透過觀察指定時間段的歷史資料來限制縮放決策。這可以在指標發生波動時保持副本數量恆定，這可能會導致副本數量在短時間內上下波動。
+`stabilizationWindowSeconds` 用於透過觀察指定時間段的歷史資料來限制縮放決策。這有助於防止 HPA 在短時間內做出多個縮減決策，從而導致副本數反覆上下波動。假設指標顯示目標應該縮小時，演算法會查看先前計算的所需狀態，並使用指定間隔中的最高值。在演示範例中，將考慮過去 300 秒的所有所需狀態。*這近似於滾動最大值，並避免縮放演算法頻繁刪除 Pod，只是為了稍後觸發重新建立等效的 Pod*。
 
+
+另一方面 `behavior` 配置目標縮放行為，分別為 scaleUp 和 scaleDown 欄位。如果未設置，則使用預設的 `HPAScalingRules` 進行縮放。預設行為如下配置
+
+```yaml
+behavior:
+  scaleDown:
+    stabilizationWindowSeconds: 300
+    policies:
+    - type: Percent
+      value: 100
+      periodSeconds: 15
+  scaleUp:
+    stabilizationWindowSeconds: 0
+    policies:
+    - type: Percent
+      value: 100
+      periodSeconds: 15
+    - type: Pods
+      value: 4
+      periodSeconds: 15
+    selectPolicy: Max
+```
+
+對於 `scaleDown`，穩定視窗(stabilizationWindowSeconds) 為 300 秒或 `--horizo​​ntal-pod-autoscaler-downscale-stabilization` 標誌的值。`scaleDown` 的策略只有一個，該策略允許刪除 100% 目前正在運行的副本，這表示著可以縮小到允許的最小副本。對於 `scaleUp` 來說，沒有穩定視窗，值為 0。當指標顯示目標應該擴大時，目標會立即擴大。`scaleUp` 有 2 個策略，分別是*每 15 秒增加 4 個 Pod* 或 *100% 擴大目前正在運行的副本*，直到 HPA 達到穩定狀態。
+
+`selectPolicy` 字段則是選擇策略中影響最大或最小數量 Pod 的策略。其也可以是 `disable` 來禁用。
+
+
+## 結論
+
+
+優點：
+- 提高資源利用率: HPA 可以確保應用程式始終有足夠的資源來滿足其需求，從而提高資源利用率
+- 降低成本: HPA 可以自動縮減不必要的 Pod，降低基礎設施成本
+- 提高應用程序可用性: HPA 可以自動擴展應用程式以滿足增加的流量，提高應用程式可用性
+
+缺點：
+- 集群可能會耗盡資源: 在叢集新增節點之前，HPA 將無法增加 Pod 數量，此時 Pod 的狀態可能是處於 `Pending`。需要使用 Cluster Autoscaler (CA) 自動縮放節點。
+- HPA 無法對應意外激增的需求: 新節點可能需要幾分鐘才能加載，因此很難跟上需求的突然變化。在 HPA 擴展過程中，應用程式 `Image` 過大，拉取時需要更長時間。
+- 應用程式架構須支援分散式: 無法在不同的伺服器之間分配工作負載，Kafka、MongoDB 等。
 
 ## 參考資源
 
 [kubernetes | docs | horizontal-pod-autoscaler-v2 ](https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/horizontal-pod-autoscaler-v2/)
+[kubernetes | docs | horizontal-pod-autoscale ](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)
