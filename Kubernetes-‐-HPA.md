@@ -97,7 +97,7 @@ spec:
     kind: Deployment
     name: quarkus-hpa
   minReplicas: 1
-  maxReplicas: 10
+  maxReplicas: 25
   metrics:
   - type: Resource
     resource:
@@ -122,7 +122,7 @@ spec:
         value: 10
         periodSeconds: 60
     scaleUp:
-      stabilizationWindowSeconds: 200
+      stabilizationWindowSeconds: 0
       policies:
       - type: Pods
         value: 2
@@ -209,7 +209,7 @@ quarkus-hpa-6bcc89bf6c-nkj6x   1m           53Mi
 ...
   behavior:
     scaleDown:
-      stabilizationWindowSeconds: 300
+      stabilizationWindowSeconds: 200
       policies:
       - type: Pods
         value: 2
@@ -223,10 +223,10 @@ quarkus-hpa-6bcc89bf6c-nkj6x   1m           53Mi
 
 在接下來的 60 秒移動窗口中，將從剩餘 90 個 Pod 中刪除 $90*0.1 = 9$ 個 Pod，剩下 81 個 Pod。接著 60 秒移動窗口，$81 - ceil(81*0.1) = 72$。當副本達到 20 個時，第一個策略將接管，因為第二個策略的影響會比 2 個 Pod 的影響要小。因此，從 20 個 Pod 開始，自動縮放器將在每次迭代中不斷刪除 2 個 Pod。
 
-`stabilizationWindowSeconds` 用於透過觀察指定時間段的歷史資料來限制縮放決策。這有助於防止 HPA 在短時間內做出多個縮減決策，從而導致副本數反覆上下波動。假設指標顯示目標應該縮小時，演算法會查看先前計算的所需狀態，並使用指定間隔中的最高值。在演示範例中，將考慮過去 300 秒的所有所需狀態。*這近似於滾動最大值，並避免縮放演算法頻繁刪除 Pod，只是為了稍後觸發重新建立等效的 Pod*。
+`stabilizationWindowSeconds` 用於透過觀察指定時間段的歷史資料來限制縮放決策。這有助於防止 HPA 在短時間內做出多個縮減決策，從而導致副本數反覆上下波動。假設指標顯示目標應該縮小時，演算法會查看先前計算的所需狀態，並使用指定間隔中的最高值。在演示範例中，將考慮過去 200 秒的所有所需狀態。*這近似於滾動最大值，並避免縮放演算法頻繁刪除 Pod，只是為了稍後觸發重新建立等效的 Pod*。
 
 
-另一方面 `behavior` 配置目標縮放行為，分別為 scaleUp 和 scaleDown 欄位。如果未設置，則使用預設的 `HPAScalingRules` 進行縮放。預設行為如下配置
+另一方面 `behavior` 配置目標縮放行為，分別為 `scaleUp` 和 `scaleDown` 欄位。如果未設置，則使用預設的 `HPAScalingRules` 進行縮放。預設行為如下配置
 
 ```yaml
 behavior:
