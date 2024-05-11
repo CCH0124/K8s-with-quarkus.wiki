@@ -21,7 +21,8 @@ HPA 實現是一個迴圈，由 `kube-controller-manager` 的 `--horizo​​nta
 每段時間內，控制管理器(control management) 會依據 HPA 定義中指定的指標獲取資源使用率。控制管理器找 `scaleTargetRef` 定義的資源目標，並關聯其 Pod，並從 Metric API 針對每個 Pod 的資源指標或自訂指標取得指標 API。
 
 ## HPA 定義
-接著要驗證 HPA 的功能，查看已經定義好的 `HorizontalPodAutoscaler` 資源
+
+接著要驗證 HPA 的功能，查看已經定義好的 `HorizontalPodAutoscaler` 資源，如下
 
 ```yaml
 apiVersion: autoscaling/v2
@@ -73,7 +74,7 @@ spec:
       policies:
       - type: Pods
         value: 2
-        periodSeconds: 30
+        periodSeconds: 60
       - type: Percent
         value: 40
         periodSeconds: 60    
@@ -85,16 +86,16 @@ spec:
 desiredReplicas = ceil[currentReplicas * ( currentMetricValue / desiredMetricValue )]
 ```
 
-而 `HorizontalPodAutoscaler.spec.metrics.type` 能夠定義不同的[指標類型](https://kubernetes.io/zh-cn/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/#autoscaling-on-multiple-metrics-and-custom-metrics)像是 `ContainerResource`、`External`、`Object`、`Pods` 或 `Resource`，來滿足不同需求可能是流量等。如果沒有設置，則預設指標將設定為 80% 的平均 CPU 使用率。本範例是使用 `Resource`。
+而 `HorizontalPodAutoscaler.spec.metrics.type` 能夠定義不同的[指標類型](https://kubernetes.io/zh-cn/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/#autoscaling-on-multiple-metrics-and-custom-metrics)像是 `ContainerResource`、`External`、`Object`、`Pods` 或 `Resource`，來滿足不同需求可能是流量等。如果沒有設置，則預設指標將設定為 80% 的平均 CPU 使用率。本文章實驗範例是使用 `Resource`。
 
-`Resource` 指標是指 Kubernetes Pod 的 CPU 和記憶體利用率與 Pod 規範的限制和請求中提供的值相比。Kubernetes 透過 Metric Server 獲取這些指標。在將這些值與目標值進行比較之前，會先將這些值平均。也就是說，如果應用程式正在運行三個副本，則將計算利用率值的平均值，並將其與部署規範中定義的 CPU 和記憶體請求進行比較。
+`Resource` 指標是指 Kubernetes Pod 的 CPU 和記憶體使用率與 Pod 規範的限制和請求中提供的值相比。Kubernetes 透過 Metric Server 獲取這些指標。在將這些值與目標值進行比較之前，會先將這些值平均。也就是說，如果應用程式正在運行三個副本，則將計算利用率值的平均值，並將其與部署規範中定義的 CPU 和記憶體請求進行比較。
 
-`HorizontalPodAutoscaler.spec.metrics.type.resource` 是指 Kubernetes 已知的資源指標像是請求和限制中指定的資源指標，並描述當前規模目標(`HorizontalPodAutoscaler.spec.metrics.type.resource.target`) 例如 CPU 或記憶體然後針對每個 Pod。 
+`HorizontalPodAutoscaler.spec.metrics.resource` (ResourceMetricSource) 是指 Kubernetes 已知的資源指標像是請求和限制中指定的資源指標，並描述當前擴縮目標(`HorizontalPodAutoscaler.spec.metrics.type.resource.target`) 例如 CPU 或記憶體然後針對每個 Pod。 
 
-`ResourceMetricSource` 指示如何根據請求和限制中指定的 Kubernetes 已知資源指標進行擴縮容，同時描述目前擴展目標中的每個 Pod。在與目標值比較之前，這些指標值將會被平均。
+`ResourceMetricSource` 指示如何根據請求和限制中指定的 Kubernetes 已知資源指標進行擴縮容，同時描述目前擴展目標中每個 Pod 的 CPU/Memory。在與目標值比較之前，這些指標值將會被平均。
 
 本實驗 `Resource` 配置如下。其基於此指標設定，HPA 控制器會維持擴縮目標中的 Pods 的平均資源利用率在 80%。使用率是 Pod 目前的資源用量與其請求值之間的比值。
-```
+```yaml
 ...
   - type: Resource
     resource:
@@ -166,11 +167,21 @@ quarkus-hpa-6bcc89bf6c-nkj6x   1m           53Mi
         periodSeconds: 60
 ```
 
-上述的範例提供兩個策略。如果有 100 個副本正在運行，HPA 將查看兩個可用的策略。第一個策略是自動縮放在 60 秒內一次刪除 2 個 Pod；第二個策略是自動縮放器在 60 秒內刪除目前副本數量的 10%。而第二個策略影響最大，因為它將在前 60 秒的移動窗口刪除 10 個 Pod。因此剩下 $100-10$ 個 Pod。
+`periodSeconds` 以上面範例來看，表示 HPA 每 60 秒會計算一次期望副本數。
+
+上述的範例提供兩個策略。如果有 100 個副本正在運行，HPA 將查看兩個可用的策略。第一個策略是自動縮放在 60 秒內一次刪除 2 個 Pod；第二個策略是自動縮放器在 60 秒內刪除目前副本數量的 $10\%$。而第二個策略影響最大，因為它將在前 60 秒的移動窗口刪除 10 個 Pod。因此剩下 $100-10$ 個 Pod。
 
 在接下來的 60 秒移動窗口中，將從剩餘 90 個 Pod 中刪除 $90*0.1 = 9$ 個 Pod，剩下 81 個 Pod。接著 60 秒移動窗口，$81 - ceil(81*0.1) = 72$。當副本達到 20 個時，第一個策略將接管，因為第二個策略的影響會比 2 個 Pod 的影響要小。因此，從 20 個 Pod 開始，自動縮放器將在每次迭代中不斷刪除 2 個 Pod。
 
-`stabilizationWindowSeconds` 用於透過觀察指定時間段的歷史資料來限制縮放決策。這有助於防止 HPA 在短時間內做出多個縮減決策，從而導致副本數反覆上下波動。假設指標顯示目標應該縮小時，演算法會查看先前計算的所需狀態，並使用指定間隔中的最高值。在演示範例中，將考慮過去 200 秒的所有所需狀態。*這近似於滾動最大值，並避免縮放演算法頻繁刪除 Pod，只是為了稍後觸發重新建立等效的 Pod*。
+
+
+`stabilizationWindowSeconds` 用於透過觀察指定時間段的歷史資料來限制縮放決策。這有助於防止 HPA 在短時間內做出多個縮減決策，從而導致副本數反覆上下波動。假設指標顯示目標應該縮小時，演算法會查看先前計算的所需狀態，並使用指定間隔中的最高值。在演示範例中，將考慮過去 200 秒的所有所需狀態。*這近似於滾動最大值，並避免縮放演算法頻繁刪除 Pod，只是為了稍後觸發重新建立等效的 Pod*。以上面的範例，表示 HPA 在決定縮減 Pod 數量之前，會考慮過去 200 秒内計算出的最高期望副本數。
+
+
+兩者如何協同工作防止 Pod 數量抖動？
+
+1. 透過 `periodSeconds`，來根據當前資源計算出期望值
+2. 在決定實際縮減 Pod 數量之前，HPA 會回顧過去 stabilizationWindowSeconds (範例中為 200 秒) 內計算出的所有期望副本數，並選擇其中最高的那個值作為縮減依據
 
 
 另一方面 `behavior` 配置目標縮放行為，分別為 `scaleUp` 和 `scaleDown` 欄位。如果未設置，則使用預設的 `HPAScalingRules` 進行縮放。預設行為如下配置
@@ -195,11 +206,73 @@ behavior:
     selectPolicy: Max
 ```
 
-對於 `scaleDown`，穩定視窗(stabilizationWindowSeconds) 為 300 秒或 `--horizo​​ntal-pod-autoscaler-downscale-stabilization` 標誌的值。`scaleDown` 的策略只有一個，該策略允許刪除 100% 目前正在運行的副本，這表示著可以縮小到允許的最小副本。對於 `scaleUp` 來說，沒有穩定視窗，值為 0。當指標顯示目標應該擴大時，目標會立即擴大。`scaleUp` 有 2 個策略，分別是*每 15 秒增加 4 個 Pod* 或 *100% 擴大目前正在運行的副本*，直到 HPA 達到穩定狀態。
+對於 `scaleDown`，穩定視窗(stabilizationWindowSeconds) 為 300 秒或 `--horizontal-pod-autoscaler-downscale-stabilization` 標誌的值。`scaleDown` 的策略只有一個，該策略允許刪除 100% 目前正在運行的副本，這表示著可以縮小到允許的最小副本。對於 `scaleUp` 來說，沒有穩定視窗，值為 0。當指標顯示目標應該擴大時，目標會立即擴大。`scaleUp` 有 2 個策略，分別是*每 15 秒增加 4 個 Pod* 或 *100% 擴大目前正在運行的副本*，直到 HPA 達到穩定狀態。
 
-`selectPolicy` 字段則是選擇策略中影響最大或最小數量 Pod 的策略。其也可以是 `disable` 來禁用。
+`selectPolicy` 字段則是選擇策略中影響最大或最小數量 Pod 的策略。其也可以是 `disable`。如果未設置，則使用預設值 `Max`。
 
 
+## 使用場景
+1. 快速擴張回應高流量的請求
+
+```yaml
+behavior:
+  scaleUp:
+    policies:
+    - type: Percent
+      value: 200
+      periodSeconds: 30
+```
+200，表示以 2 被方式增長。如果應用程式以 1 個 Pod 啟動，它透過以下數量 Pod 進行擴展，並快速擴展至符合當下場景的數量
+ 
+```
+1 -> 3 -> 9 -> 27
+```
+
+2. 逐漸縮小規模且快速擴張
+當不想冒險快速縮小規模。下面配置是擴張行為很快；而縮小目標每 10 分鐘只會減少 1 個 Pod。
+
+```yaml
+behavior:
+  scaleUp:
+    policies:
+    - type: Percent
+      value: 200
+      periodSeconds: 60
+  scaleDown:
+    policies:
+    - type: Pods
+      value: 1
+      periodSeconds: 600
+```
+
+3. 擴大規模，但不縮小規模
+```yaml
+behavior:
+  scaleDown:
+    selectPolicy: Disabled
+```
+
+4. 穩定縮小規模
+
+```yaml
+behavior:
+  scaleDown:
+    stabilizationWindowSeconds: 300
+    policies:
+    - type: Pods
+      value: 5
+      periodSeconds: 60
+```
+
+- 收集 300 秒，所縮容的數據
+- 選擇最大的一個 
+- 每分鐘縮小不超過 5 個 Pod
+
+
+假設當前副本為 10 且 HPA 控制器每分鐘循環一次:
+1. 前 4 分鐘，演算法除了收集副本數據之外什麼都不做。假設有以下建議數據 `[10, 9, 8, 9]`
+2. 第 5 分鐘，再增加一項建議數據 `[10, 9, 8, 9, 8]`。當中最大的值是 `10`。因此它不會改變副本的數量。
+3. 第 6 分鐘，再增加一個建議 `[9, 8, 9, 8, 7]` 並刪除第一個推薦數據以保持相同視窗數量的推薦數據。此演算法選擇最大值 9 並將副本數量變更從 10 變成 9
 
 ## 演練
 
@@ -245,7 +318,7 @@ horizontalpodautoscaler.autoscaling/quarkus-hpa   Deployment/quarkus-hpa   10%/8
 ...
 ```
 
-從 Metrics Server 獲取的使用量如下：
+從 Metrics Server 獲取的當下使用量如下：
 
 ```bash
 $ kubectl --kubeconfig  ~/.kube/infrlab -n itachi top pods
@@ -276,110 +349,73 @@ $ kubectl --kubeconfig ~/.kube/infrlab -n itachi apply -f kubernetes/curl-test.y
 ```
 當執行該大量請求的 Pod 之後，可以觀察 HPA 資源動向，如下紀錄。
 
-1. 在 8m1s 時獲取的 CPU 平均是 300%，大於設定的 80%
-2. 經過 15 秒後(8m16s)，HPA 資源選擇 `scaleUp` 第一個政策，每 30 秒增加兩個 Pod，此時 Pod 為 3 個。
-3. 再經過 30 秒後(8m46s)，HPA 資源選擇 `scaleUp` 第一個政策，每 30 秒增加兩個 Pod，此時 Pod 為 5 個。此時到 12 分，都是走 `scaleUp` 第一個政策，因此 12 分時是 13 個 Pod。
-```bash
-quarkus-hpa   Deployment/quarkus-hpa   108%/80%, 11%/80%              1         25        13         12m
-```
-4. 再過約 65 秒後，HPA 資源選擇 `scaleUp` 第二個政策，每 60 秒增加 40% 的 Pod，此時 Pod 為 18 個。同時 CPU 平均使用率，也降到 80% 以下。接著開始，使用 `scaleDown` 策略
-5. 再觸發 `scaleDown`，會觸發 200 秒的穩定窗口。接著選擇 `scaleDown` 政策一每 60 秒移除 2 個 Pod，此時變成 16 個 Pod
-6. 再經過 60 秒後，觸發 `scaleDown` 政策二每 60 秒移除 10% 個 Pod，也就是 1，此時後續的 Pod 持續減 1，直到 CPU 使用率回覆穩定且符合最小副本的配置
+1. 在 5m31s 前都是使用 `scaleUp` 第一個策略，每 60 秒增加 2 個 Pod，此時 Pod 為 7
+2. 在 5m31s 後使用 `scaleUp` 第二個策略，每 60 秒增加 $40\%$ 的 Pod，因為 $7*0.4$ 往上取整數是 3，同時大於第一個策略增加 2 個 Pod，加上 `selectPolicy` 為 Max 因此，選擇增加 3 個 Pod，此時是 10 個 Pod。
+3. 在 6m31s 時使用 `scaleUp` 第二個策略，此時 $10*0.4$ 往上取整數是 4，因此變成 14 個 Pod
 
 ```bash
-...
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 12%/80%               1         25        1          4m45s
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 12%/80%               1         25        1          5m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 13%/80%               1         25        1          5m30s
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 13%/80%               1         25        1          5m45s
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 13%/80%               1         25        1          6m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 13%/80%               1         25        1          6m15s
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 13%/80%               1         25        1          6m30s
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 13%/80%               1         25        1          6m45s
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 14%/80%               1         25        1          7m16s
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 14%/80%               1         25        1          7m31s
-quarkus-hpa   Deployment/quarkus-hpa   20%/80%, 14%/80%               1         25        1          7m46s
-quarkus-hpa   Deployment/quarkus-hpa   300%/80%, 15%/80%              1         25        1          8m1s
-quarkus-hpa   Deployment/quarkus-hpa   710%/80%, 15%/80%              1         25        3          8m16s 
-quarkus-hpa   Deployment/quarkus-hpa   870%/80%, 12%/80%              1         25        3          8m31s
-quarkus-hpa   Deployment/quarkus-hpa   60%/80%, 12%/80%               1         25        5          8m46s 
-quarkus-hpa   Deployment/quarkus-hpa   340%/80%, 12%/80%              1         25        5          9m1s
-quarkus-hpa   Deployment/quarkus-hpa   290%/80%, 13%/80%              1         25        7          9m16s
-quarkus-hpa   Deployment/quarkus-hpa   208%/80%, 11%/80%              1         25        7          9m31s
-quarkus-hpa   Deployment/quarkus-hpa   175%/80%, 11%/80%              1         25        9          9m46s
-quarkus-hpa   Deployment/quarkus-hpa   192%/80%, 11%/80%              1         25        9          10m
-quarkus-hpa   Deployment/quarkus-hpa   120%/80%, 11%/80%              1         25        11         10m
-quarkus-hpa   Deployment/quarkus-hpa   120%/80%, 11%/80%              1         25        11         10m
-quarkus-hpa   Deployment/quarkus-hpa   31%/80%, 11%/80%               1         25        13         10m 
-quarkus-hpa   Deployment/quarkus-hpa   100%/80%, 11%/80%              1         25        13         11m 
-quarkus-hpa   Deployment/quarkus-hpa   100%/80%, 11%/80%              1         25        13         11m
-quarkus-hpa   Deployment/quarkus-hpa   86%/80%, 11%/80%               1         25        13         11m
-quarkus-hpa   Deployment/quarkus-hpa   86%/80%, 11%/80%               1         25        13         11m 
-quarkus-hpa   Deployment/quarkus-hpa   108%/80%, 11%/80%              1         25        13         12m
-quarkus-hpa   Deployment/quarkus-hpa   92%/80%, 11%/80%               1         25        18         12m
-quarkus-hpa   Deployment/quarkus-hpa   86%/80%, 12%/80%               1         25        18         12m
-quarkus-hpa   Deployment/quarkus-hpa   86%/80%, 11%/80%               1         25        18         12m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 11%/80%               1         25        18         13m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 11%/80%               1         25        18         13m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 11%/80%               1         25        18         13m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 11%/80%               1         25        18         13m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 11%/80%               1         25        18         14m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 12%/80%               1         25        18         14m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 12%/80%               1         25        18         14m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 12%/80%               1         25        18         14m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 12%/80%               1         25        18         15m
-quarkus-hpa   Deployment/quarkus-hpa   59%/80%, 12%/80%               1         25        18         15m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 12%/80%               1         25        18         15m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 12%/80%               1         25        18         15m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 12%/80%               1         25        18         16m
-quarkus-hpa   Deployment/quarkus-hpa   65%/80%, 12%/80%               1         25        18         16m
-quarkus-hpa   Deployment/quarkus-hpa   71%/80%, 12%/80%               1         25        16         16m
-quarkus-hpa   Deployment/quarkus-hpa   72%/80%, 12%/80%               1         25        16         16m
-quarkus-hpa   Deployment/quarkus-hpa   71%/80%, 12%/80%               1         25        16         17m
-quarkus-hpa   Deployment/quarkus-hpa   72%/80%, 12%/80%               1         25        16         17m
-quarkus-hpa   Deployment/quarkus-hpa   72%/80%, 12%/80%               1         25        16         17m
-quarkus-hpa   Deployment/quarkus-hpa   71%/80%, 13%/80%               1         25        16         17m
-quarkus-hpa   Deployment/quarkus-hpa   71%/80%, 13%/80%               1         25        16         18m
-quarkus-hpa   Deployment/quarkus-hpa   72%/80%, 13%/80%               1         25        16         18m
-quarkus-hpa   Deployment/quarkus-hpa   71%/80%, 13%/80%               1         25        16         18m
-quarkus-hpa   Deployment/quarkus-hpa   72%/80%, 13%/80%               1         25        16         18m
-quarkus-hpa   Deployment/quarkus-hpa   72%/80%, 13%/80%               1         25        16         19m
-quarkus-hpa   Deployment/quarkus-hpa   71%/80%, 13%/80%               1         25        16         19m
-quarkus-hpa   Deployment/quarkus-hpa   71%/80%, 13%/80%               1         25        16         19m
-quarkus-hpa   Deployment/quarkus-hpa   72%/80%, 13%/80%               1         25        16         19m
-quarkus-hpa   Deployment/quarkus-hpa   72%/80%, 13%/80%               1         25        16         20m
-quarkus-hpa   Deployment/quarkus-hpa   71%/80%, 13%/80%               1         25        16         20m
-quarkus-hpa   Deployment/quarkus-hpa   72%/80%, 13%/80%               1         25        16         20m
-quarkus-hpa   Deployment/quarkus-hpa   71%/80%, 13%/80%               1         25        16         20m
-quarkus-hpa   Deployment/quarkus-hpa   71%/80%, 13%/80%               1         25        16         21m
-quarkus-hpa   Deployment/quarkus-hpa   13%/80%, 13%/80%               1         25        16         21m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 13%/80%               1         25        16         21m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 13%/80%               1         25        16         21m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 14%/80%               1         25        16         22m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 14%/80%               1         25        16         22m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 14%/80%               1         25        16         22m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 14%/80%               1         25        16         22m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 14%/80%               1         25        16         23m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 14%/80%               1         25        16         23m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 14%/80%               1         25        16         23m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 14%/80%               1         25        16         23m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 14%/80%               1         25        16         24m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 15%/80%               1         25        15         24m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 15%/80%               1         25        15         24m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 15%/80%               1         25        14         24m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 15%/80%               1         25        14         25m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 15%/80%               1         25        13         25m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 15%/80%               1         25        13         25m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        12         25m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        12         26m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        11         26m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 17%/80%               1         25        11         26m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 17%/80%               1         25        10         26m
+NAME          REFERENCE                TARGETS                        MINPODS   MAXPODS   REPLICAS   AGE
+quarkus-hpa   Deployment/quarkus-hpa   <unknown>/80%, <unknown>/80%   1         25        0          7s
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 43%/80%               1         25        1          15s
+quarkus-hpa   Deployment/quarkus-hpa   40%/80%, 43%/80%               1         25        1          2m1s
+quarkus-hpa   Deployment/quarkus-hpa   300%/80%, 43%/80%              1         25        1          2m16s
+quarkus-hpa   Deployment/quarkus-hpa   710%/80%, 43%/80%              1         25        3          2m31s
+quarkus-hpa   Deployment/quarkus-hpa   830%/80%, 26%/80%              1         25        3          2m46s
+quarkus-hpa   Deployment/quarkus-hpa   505%/80%, 20%/80%              1         25        3          3m1s
+quarkus-hpa   Deployment/quarkus-hpa   340%/80%, 20%/80%              1         25        3          3m16s
+quarkus-hpa   Deployment/quarkus-hpa   300%/80%, 21%/80%              1         25        5          3m31s
+quarkus-hpa   Deployment/quarkus-hpa   343%/80%, 18%/80%              1         25        5          3m46s
+quarkus-hpa   Deployment/quarkus-hpa   326%/80%, 16%/80%              1         25        5          4m1s
+quarkus-hpa   Deployment/quarkus-hpa   208%/80%, 16%/80%              1         25        5          4m16s
+quarkus-hpa   Deployment/quarkus-hpa   210%/80%, 16%/80%              1         25        7          4m31s
+quarkus-hpa   Deployment/quarkus-hpa   210%/80%, 14%/80%              1         25        7          4m46s
+quarkus-hpa   Deployment/quarkus-hpa   151%/80%, 14%/80%              1         25        7          5m1s
+quarkus-hpa   Deployment/quarkus-hpa   135%/80%, 14%/80%              1         25        7          5m16s
+quarkus-hpa   Deployment/quarkus-hpa   151%/80%, 14%/80%              1         25        10         5m31s
+quarkus-hpa   Deployment/quarkus-hpa   152%/80%, 14%/80%              1         25        10         5m46s
+quarkus-hpa   Deployment/quarkus-hpa   120%/80%, 13%/80%              1         25        10         6m1s
+quarkus-hpa   Deployment/quarkus-hpa   110%/80%, 13%/80%              1         25        10         6m16s
+quarkus-hpa   Deployment/quarkus-hpa   110%/80%, 13%/80%              1         25        14         6m31s
+quarkus-hpa   Deployment/quarkus-hpa   110%/80%, 12%/80%              1         25        14         6m46s
+quarkus-hpa   Deployment/quarkus-hpa   92%/80%, 12%/80%               1         25        14         7m2s
+quarkus-hpa   Deployment/quarkus-hpa   77%/80%, 12%/80%               1         25        14         7m17s
+... 省略 75 行
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         26m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 17%/80%               1         25        12         26m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 17%/80%               1         25        12         26m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 17%/80%               1         25        12         27m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 17%/80%               1         25        12         27m
 quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 17%/80%               1         25        10         27m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 18%/80%               1         25        9          27m
-quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        9          27m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 18%/80%               1         25        10         27m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 18%/80%               1         25        10         28m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 18%/80%               1         25        10         28m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 18%/80%               1         25        8          28m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 18%/80%               1         25        8          28m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 19%/80%               1         25        8          29m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 19%/80%               1         25        8          29m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 20%/80%               1         25        6          29m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 20%/80%               1         25        6          29m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 20%/80%               1         25        6          30m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 20%/80%               1         25        6          30m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 22%/80%               1         25        4          30m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 22%/80%               1         25        4          30m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 22%/80%               1         25        4          31m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 22%/80%               1         25        4          31m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 25%/80%               1         25        3          31m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 25%/80%               1         25        3          31m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 30%/80%               1         25        2          32m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 30%/80%               1         25        2          32m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 30%/80%               1         25        2          32m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 30%/80%               1         25        2          32m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 30%/80%               1         25        2          33m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 30%/80%               1         25        2          33m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 30%/80%               1         25        2          33m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 30%/80%               1         25        2          33m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 30%/80%               1         25        2          34m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 30%/80%               1         25        2          34m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 30%/80%               1         25        2          34m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 43%/80%               1         25        1          35m
 ```
-
 
 
 ## 結論
