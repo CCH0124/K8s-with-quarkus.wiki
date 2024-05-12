@@ -16,7 +16,7 @@ HPA 是屬於水平擴展，與 VPA 垂直擴展不同。VPA 是針對於記憶�
 
 todo
 
-HPA 實現是一個迴圈，由 `kube-controller-manager` 的 `--horizo​​ntal-pod-autoscaler-sync-period` 參數設定預設 15s。
+HPA 實現是一個迴圈，由 `kube-controller-manager` 的 `--horizontal-pod-autoscaler-sync-period` 參數設定預設 15s。
 
 每段時間內，控制管理器(control management) 會依據 HPA 定義中指定的指標獲取資源使用率。控制管理器找 `scaleTargetRef` 定義的資源目標，並關聯其 Pod，並從 Metric API 針對每個 Pod 的資源指標或自訂指標取得指標 API。
 
@@ -105,9 +105,7 @@ desiredReplicas = ceil[currentReplicas * ( currentMetricValue / desiredMetricVal
         averageUtilization: 80
 ```
 
-對於上面定義的 CPU/Memory 使用率，只要 `metrics.k8s.io` API 存在，這些資源度量指標就是可用，且他們不會在不同的 Kubernetes 叢集中改變名稱。可以如下查詢
-
-透過 metric API 進行查詢
+對於上面定義的 CPU/Memory 使用率，只要 `metrics.k8s.io` API 存在，這些資源度量指標就是可用，且他們不會在不同的 Kubernetes 叢集中改變名稱。可以如下查詢，透過 metric API 進行查詢，也可以透過 `PodMetrics`。
 
 ```bash
 $ kubectl --kubeconfig ~/.kube/infrlab -n itachi get --raw "/apis/metrics.k8s.io/v1beta1/namespaces/itachi/pods" | jq
@@ -142,9 +140,28 @@ $ kubectl --kubeconfig ~/.kube/infrlab -n itachi get --raw "/apis/metrics.k8s.io
     }
   ]
 }
-$ kubectl --kubeconfig ~/.kube/infrlab -n itachi top pods
-NAME                           CPU(cores)   MEMORY(bytes)
-quarkus-hpa-6bcc89bf6c-nkj6x   1m           53Mi
+```
+```bash
+$ kubectl --kubeconfig ~/.kube/infrlab -n itachi describe PodMetrics quarkus-hpa-6bcc89bf6c-dqdx5
+Name:         quarkus-hpa-6bcc89bf6c-dqdx5
+Namespace:    itachi
+Labels:       app.kubernetes.io/managed-by=quarkus
+              app.kubernetes.io/name=quarkus-hpa
+              app.kubernetes.io/version=1.0.0-SNAPSHOT
+              pod-template-hash=6bcc89bf6c
+Annotations:  <none>
+API Version:  metrics.k8s.io/v1beta1
+Containers:
+  Name:  quarkus-hpa
+  Usage:
+    Cpu:     122095n
+    Memory:  53972Ki
+Kind:        PodMetrics
+Metadata:
+  Creation Timestamp:  2024-05-12T08:45:48Z
+Timestamp:             2024-05-12T08:45:25Z
+Window:                12.719s
+Events:                <none>
 ```
 
 如果將 `target.type` 從 `Utilization` 變成 `AverageValue`，同時設定 `target.averageValue` 而非 `target.averageUtilization` 的值，就可以將百分比的單位轉換成絕對值。
@@ -175,6 +192,8 @@ quarkus-hpa-6bcc89bf6c-nkj6x   1m           53Mi
 
 當 `stabilizationWindowSeconds` 為 0，則表示不應延遲，應立即改變副本的數量。
 
+在縮容時，應該在最後一個 `stableWindowSeconds` 期間選擇最安全且最大的期望副本數量；在擴容時，應該在最後一個 `stableWindowSeconds` 期間選擇最安全且最小的期望副本數量。這可以參考[原始碼](https://github.com/kubernetes/kubernetes/blob/99a8a6fe258a456d51dddd3dec16d168d94e4eb1/pkg/controller/podautoscaler/horizontal.go#L1093)。
+
 根據上述的範例，兩者如何協同工作防止 Pod 數量抖動？
 
 1. 透過 `periodSeconds`，來根據當前資源計算出期望值
@@ -202,7 +221,7 @@ behavior:
     selectPolicy: Max
 ```
 
-對於 `scaleDown`，穩定視窗(stabilizationWindowSeconds) 為 300 秒或 `--horizontal-pod-autoscaler-downscale-stabilization` 標誌的值。`scaleDown` 的策略只有一個，該策略允許刪除 100% 目前正在運行的副本，這表示著可以縮小到允許的最小副本。對於 `scaleUp` 來說，沒有穩定視窗，值為 0。當指標顯示目標應該擴大時，目標會立即擴大。`scaleUp` 有 2 個策略，分別是*每 15 秒增加 4 個 Pod* 或 *100% 擴大目前正在運行的副本*，直到 HPA 達到穩定狀態。
+對於 `scaleDown`，穩定視窗(stabilizationWindowSeconds) 為 300 秒或 `--horizontal-pod-autoscaler-downscale-stabilization` 標誌的值。`scaleDown` 的策略只有一個，該策略允許刪除 $100\%$ 目前正在運行的副本，這表示著可以縮小到允許的最小副本。對於 `scaleUp` 來說，沒有穩定視窗，值為 0。當指標顯示目標應該擴大時，目標會立即擴大。`scaleUp` 有 2 個策略，分別是*每 15 秒增加 4 個 Pod* 或 *100% 擴大目前正在運行的副本*，直到 HPA 達到穩定狀態。
 
 `selectPolicy` 字段則是選擇策略中影響最大或最小數量 Pod 的策略。其也可以是 `disable`。如果未設置，則使用預設值 `Max`。
 
@@ -260,7 +279,7 @@ behavior:
       periodSeconds: 60
 ```
 
-- 收集 300 秒，所縮容的數據
+- 收集 300 秒數據，決定是否要進行縮容
 - 選擇最大的一個 
 - 每分鐘縮小不超過 5 個 Pod
 
@@ -348,6 +367,7 @@ $ kubectl --kubeconfig ~/.kube/infrlab -n itachi apply -f kubernetes/curl-test.y
 1. 在 5m31s 前都是使用 `scaleUp` 第一個策略，每 60 秒增加 2 個 Pod，此時 Pod 為 7
 2. 在 5m31s 後使用 `scaleUp` 第二個策略，每 60 秒增加 $40\%$ 的 Pod，因為 $7*0.4$ 往上取整數是 3，同時大於第一個策略增加 2 個 Pod，加上 `selectPolicy` 為 Max 因此，選擇增加 3 個 Pod，此時是 10 個 Pod。
 3. 在 6m31s 時使用 `scaleUp` 第二個策略，此時 $10*0.4$ 往上取整數是 4，因此變成 14 個 Pod
+4. 在 `scaleDown` 時等待 200 秒的穩定視窗決定是否要縮容，這期間演算法還在計算，確認後就開始進行縮容策略
 
 ```bash
 NAME          REFERENCE                TARGETS                        MINPODS   MAXPODS   REPLICAS   AGE
@@ -375,7 +395,20 @@ quarkus-hpa   Deployment/quarkus-hpa   110%/80%, 13%/80%              1         
 quarkus-hpa   Deployment/quarkus-hpa   110%/80%, 12%/80%              1         25        14         6m46s
 quarkus-hpa   Deployment/quarkus-hpa   92%/80%, 12%/80%               1         25        14         7m2s
 quarkus-hpa   Deployment/quarkus-hpa   77%/80%, 12%/80%               1         25        14         7m17s
-... 省略 75 行
+... 省略(都一樣是 14 個副本)
+quarkus-hpa   Deployment/quarkus-hpa   14%/80%, 16%/80%               1         25        14         23m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         23m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         23m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         23m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         24m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         24m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         24m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         25m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         25m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         25m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         25m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         26m
+quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         26m
 quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 16%/80%               1         25        14         26m
 quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 17%/80%               1         25        12         26m 
 quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 17%/80%               1         25        12         26m
@@ -415,7 +448,6 @@ quarkus-hpa   Deployment/quarkus-hpa   10%/80%, 43%/80%               1         
 
 
 ## 結論
-
 
 優點：
 - 提高資源利用率: HPA 可以確保應用程式始終有足夠的資源來滿足其需求，從而提高資源利用率
