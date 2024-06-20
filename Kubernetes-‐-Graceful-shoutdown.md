@@ -66,7 +66,12 @@ spec:
 - 由於正在運行和終止的 Pod 可能位於不同的版本，因此除錯更具挑戰性
 - `kubelet` 不會檢查 liveness probe。例如，如果進程卡住了，它不會重新啟動它。
 
+應該考慮為每個版本建立新的部署，而不是增加時間。當建立全新的 `Deployment` 時，現有的 `Deployment` 保持不變，同時長時間運行的作業可以像往常一樣繼續處理，並且長期連接也保持不變。
 
 ## Demo
 
 todo
+
+## 參考
+
+- https://learnk8s.io/graceful-shutdown#how-to-gracefully-shut-down-pods
