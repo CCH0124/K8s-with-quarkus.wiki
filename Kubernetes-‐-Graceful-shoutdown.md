@@ -52,3 +52,9 @@ spec:
 在應用程式中使用 preStop hook 和等待 15 秒是不同的。在將 `SIGTERM` 分派到應用程式之前呼叫 preStop hook，因此 preStop 運行時，應用程式並不知道它即將關閉。另一方面 preStop hook 中的延遲是 `terminationGracePeriodSeconds` 中 30 秒的一部分。
 
 如果 `preStop hook` 等待 25 秒，一旦完成，容器收到 `SIGTERM`。它剩下 5 秒的時間終止，否則 kubelet 將發出 `SIGKILL`。另一個問題是 `preStop hook` 大於 `terminationGracePeriodSeconds` 時 `kubelet` 將發送 `SIGKILL` 訊號並強制終止容器，過程中不會調度 `SIGTERM` 訊號。如果需要更長延遲調整 `terminationGracePeriodSeconds` 是對的。
+
+`preHook` 的設定會取決於，如果應用程式中正常處理關閉，時間可能會要 60 秒甚至更短，相反如果應用程式必須在關閉前刷新日誌或指標，則可能需要更長的時間間隔。
+
+## Demo
+
+todo
