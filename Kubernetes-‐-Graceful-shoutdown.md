@@ -55,6 +55,18 @@ spec:
 
 `preHook` 的設定會取決於，如果應用程式中正常處理關閉，時間可能會要 60 秒甚至更短，相反如果應用程式必須在關閉前刷新日誌或指標，則可能需要更長的時間間隔。
 
+
+## Graceful shutdown for long-lived connections and long-running tasks
+如果應用程式提供長期連線（WebSocket），不希望在 30 秒內終止它。理想上是用戶端終止，讓連線正常中斷。同樣，如果要對大型影片進行轉碼，不希望滾動更新時刪除當前的 Pod（以及工作時間）。
+
+如何避免延遲關閉 Pod？
+
+加大 `terminationGracePeriodSeconds` 時間，希望屆時連線被消費完或作業完成。但存在一些缺點
+- 如果依賴 Prometheus 來抓取指標，將無法收集指標。(端點被移除)
+- 由於正在運行和終止的 Pod 可能位於不同的版本，因此除錯更具挑戰性
+- `kubelet` 不會檢查 liveness probe。例如，如果進程卡住了，它不會重新啟動它。
+
+
 ## Demo
 
 todo
