@@ -7,5 +7,48 @@
 - 釋放 IP (CNI)
 - 移除 container (CRI)
 
-當 Pod 被 `Terminate` 時，移除端點和向 kubelet 發出訊號會同時發出。此過程可能同時刪除抑或著在 `kube-proxy` 更新 iptables 規則之前刪除端點。
+當 Pod 被 `Terminate` 時，移除端點和向 kubelet 發出訊號會同時發出。此過程可能同時刪除抑或著在 `kube-proxy` 更新 iptables 規則之前刪除端點，這進一步有機會導致相當多的競爭條件。
 
+## Gracefully shutdown Pod
+
+如果從 `kube-proxy` 或 `Ingress controller` 中刪除端點(Pod IP)之前終止 Pod，將可能會遇到停機。即 Kubernetes 仍將流量路由到該 IP 位址，但 Pod 已不存在。
+
+要避免需透過*等待*，*當 Pod 即將刪除時，它會收到 `SIGTERM` 訊號*。此時應用程式可以捕獲該訊號並開始關閉。
+
+端點不太可能立即從 Kubernetes 中的所有元件(Ingress controller, kube-proxy, CoreDNS etc.)中刪除。可以
+- 被移除前請等待一段時間
+- 儘管有 `SIGTERM`，仍處理傳入流量
+- 最後，關閉現有的長期連線(long-lived connections)
+  - 資料庫連線
+  - WebSockets
+- 終止該進程
+
+預設情況下，Kubernetes 將發送 `SIGTERM` 訊號並等待 30 秒(Pod.spec.terminationGracePeriodSeconds)，然後再強制終止進程。這 30 秒過程，前幾秒會傳播端點移除的訊息給 `kube-proxy` 或 `Ingress controller` 等資源。這過程還會持續接收流量只不過是越來越少，直到沒有，當沒有流量時，可以安全關閉與資料庫的連線（或任何持久連線）並終止進程。
+
+如果 30 秒內其中 15 秒無法把元件關聯的端點移除則時間就會被往後延長。當到 30 秒後，Pod 將會被強制移除，30 秒為 `Pod.spec.terminationGracePeriodSeconds` 預設是可以異動。
+
+如果無法更改程式碼來接收 `SIGTERM` 並等待更長時間怎麼辦？可以呼叫腳本等待固定的時間，然後讓應用程式退出。
+
+
+## preStop hook
+
+`preStop hook` 是 Pod LifeCycle Hook 之一。在執行 `SIGTERM` 之前，Kubernetes 在 Pod 中有 `preStop hook`。可以設定 15 秒等待
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: lifecycle-demo
+spec:
+  containers:
+  - name: lifecycle-demo-container
+    image: nginx
+    lifecycle:
+      preStop:
+        exec:
+          command: ["sleep","15"]
+```
+
+在應用程式中使用 preStop hook 和等待 15 秒是不同的。在將 `SIGTERM` 分派到應用程式之前呼叫 preStop hook，因此 preStop 運行時，應用程式並不知道它即將關閉。另一方面 preStop hook 中的延遲是 `terminationGracePeriodSeconds` 中 30 秒的一部分。
+
+如果 `preStop hook` 等待 25 秒，一旦完成，容器收到 `SIGTERM`。它剩下 5 秒的時間終止，否則 kubelet 將發出 `SIGKILL`。另一個問題是 `preStop hook` 大於 `terminationGracePeriodSeconds` 時 `kubelet` 將發送 `SIGKILL` 訊號並強制終止容器，過程中不會調度 `SIGTERM` 訊號。如果需要更長延遲調整 `terminationGracePeriodSeconds` 是對的。
