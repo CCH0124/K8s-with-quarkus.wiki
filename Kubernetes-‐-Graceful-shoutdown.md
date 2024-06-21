@@ -55,6 +55,8 @@ spec:
 
 `preHook` 的設定會取決於，如果應用程式中正常處理關閉，時間可能會要 60 秒甚至更短，相反如果應用程式必須在關閉前刷新日誌或指標，則可能需要更長的時間間隔。
 
+![](https://learnk8s.io/a/6bef723861132f2b7b463ba65404b508.svg) 
+From https://learnk8s.io/graceful-shutdown#how-to-gracefully-shut-down-pods
 
 ## Graceful shutdown for long-lived connections and long-running tasks
 如果應用程式提供長期連線（WebSocket），不希望在 30 秒內終止它。理想上是用戶端終止，讓連線正常中斷。同樣，如果要對大型影片進行轉碼，不希望滾動更新時刪除當前的 Pod（以及工作時間）。
